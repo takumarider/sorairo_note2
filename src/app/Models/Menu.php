@@ -70,6 +70,15 @@ class Menu extends Model
         return $query->where('is_event', false);
     }
 
+    public function scopeWithoutHiddenOtherMenu(Builder $query): Builder
+    {
+        return $query->whereNot(fn (Builder $query) => $query
+            ->where('name', 'その他')
+            ->where('is_active', false)
+            ->where('price', 0)
+            ->where('duration', 0));
+    }
+
     public function scopeOrderedForDisplay(Builder $query): Builder
     {
         return $query

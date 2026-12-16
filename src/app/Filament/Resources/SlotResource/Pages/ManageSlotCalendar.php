@@ -39,7 +39,7 @@ class ManageSlotCalendar extends Page implements HasForms
     public function mount(): void
     {
         $this->form->fill([
-            'menu_id' => Menu::query()->value('id'),
+            'menu_id' => Menu::query()->withoutHiddenOtherMenu()->value('id'),
             'business_date' => now()->toDateString(),
             'business_end_date' => now()->toDateString(),
             'use_business_hours' => true,
@@ -54,7 +54,7 @@ class ManageSlotCalendar extends Page implements HasForms
             ->schema([
                 Select::make('menu_id')
                     ->label('メニュー')
-                    ->options(fn () => Menu::pluck('name', 'id'))
+                    ->options(fn () => Menu::query()->withoutHiddenOtherMenu()->pluck('name', 'id'))
                     ->searchable()
                     ->required()
                     ->columnSpanFull()

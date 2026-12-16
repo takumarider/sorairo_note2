@@ -27,7 +27,7 @@ class MenuResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->orderedForDisplay();
+        return parent::getEloquentQuery()->withoutHiddenOtherMenu()->orderedForDisplay();
     }
 
     public static function form(Form $form): Form

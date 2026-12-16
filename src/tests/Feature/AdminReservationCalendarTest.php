@@ -883,7 +883,7 @@ class AdminReservationCalendarTest extends TestCase
         $this->assertSame([], $reservation->options()->pluck('menu_option_id')->all());
     }
 
-    public function test_other_mode_direct_reservation_is_rejected_when_other_menu_does_not_exist(): void
+    public function test_other_mode_creates_and_reuses_an_unpublished_menu_when_none_exists(): void
     {
         $admin = User::factory()->create([
             'is_admin' => true,
@@ -896,19 +896,60 @@ class AdminReservationCalendarTest extends TestCase
         $start = $date->copy()->setTime(11, 0, 0);
         $end = $date->copy()->setTime(12, 0, 0);
 
+        $page = Livewire::actingAs($admin)
+            ->test(ManageReservationCalendar::class)
+            ->call('showDirectReservationModal', $start->toIso8601String(), $end->toIso8601String())
+            ->set('directReservationUserId', $customer->id)
+            ->set('directReservationIsOther', true)
+            ->set('directReservationOtherMenuName', 'その他メニュー（入力）')
+            ->call('confirmCreateDirectReservation')
+            ->assertDispatched('close-modal', id: 'direct-reservation-create-confirm');
+
+        $menu = Menu::query()->where('name', 'その他')->sole();
+        $this->assertFalse($menu->is_active);
+        $this->assertFalse($menu->is_event);
+        $reservation = Reservation::query()->where('user_id', $customer->id)->sole();
+        $this->assertSame($menu->id, $reservation->menu_id);
+        $this->assertSame('confirmed', $reservation->status);
+        $this->assertSame($date->toDateString(), $reservation->date->toDateString());
+        $this->assertSame('11:00', $reservation->start_time->format('H:i'));
+        $this->assertSame('12:00', $reservation->end_time->format('H:i'));
+        $this->assertSame(0, $reservation->total_price);
+        $this->assertSame(60, $reservation->total_duration);
+        $this->assertNotContains($menu->id, array_column($page->instance()->getDirectReservationMenus(), 'id'));
+
+        $page->call('showDirectReservationModal', $date->copy()->setTime(13, 0)->toIso8601String(), $date->copy()->setTime(14, 0)->toIso8601String())
+            ->set('directReservationIsOther', true)
+            ->set('directReservationOtherMenuName', 'その他メニュー（入力）')
+            ->call('confirmCreateDirectReservation');
+        $this->assertSame(1, Menu::query()->where('name', 'その他')->count());
+        $this->assertSame(2, Reservation::query()->where('menu_id', $menu->id)->count());
+    }
+
+    public function test_other_mode_rejects_reserved_legacy_slot_without_creating_a_menu(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true]);
+        $customer = User::factory()->create();
+        $menu = Menu::factory()->create(['is_event' => false]);
+        $date = now('Asia/Tokyo')->addDays(7)->startOfDay();
+        $this->createBusinessHour($date, '10:00:00', '20:00:00');
+        Slot::create([
+            'menu_id' => $menu->id,
+            'date' => $date->toDateString(),
+            'start_time' => '11:30',
+            'end_time' => '12:30',
+            'is_reserved' => true,
+        ]);
+
         Livewire::actingAs($admin)
             ->test(ManageReservationCalendar::class)
             ->set('directReservationUserId', $customer->id)
             ->set('directReservationIsOther', true)
-            ->set('directReservationOtherMenuName', 'その他メニュー（入力）')
-            ->call('createDirectReservationFromCalendar', $start->toIso8601String(), $end->toIso8601String());
+            ->set('directReservationOtherMenuName', 'その他')
+            ->call('createDirectReservationFromCalendar', $date->copy()->setTime(11, 0)->toIso8601String(), $date->copy()->setTime(12, 0)->toIso8601String());
 
-        $this->assertDatabaseMissing('reservations', [
-            'user_id' => $customer->id,
-            'date' => $date->toDateString(),
-            'start_time' => '11:00:00',
-            'status' => 'confirmed',
-        ]);
+        $this->assertDatabaseCount('reservations', 0);
+        $this->assertDatabaseMissing('menus', ['name' => 'その他']);
     }
 
     public function test_other_mode_direct_reservation_is_rejected_when_time_overlaps_existing_reservation(): void

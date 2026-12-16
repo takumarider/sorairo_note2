@@ -448,7 +448,7 @@ class AvailabilityService
     /**
      * 指定時間帯が既予約と重複しているかを判定
      */
-    private function hasConflict(Carbon $start, Carbon $end, Collection $reservedRanges): bool
+    public function hasConflict(Carbon $start, Carbon $end, Collection $reservedRanges): bool
     {
         foreach ($reservedRanges as $reserved) {
             // reserved->start_time と reserved->end_time は Carbon オブジェクト または datetime:H:i でキャストされたもの
