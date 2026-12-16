@@ -17,10 +17,10 @@ class ListMenus extends ListRecords
     {
         return [
             'treatments' => Tab::make('通常メニュー')
-                ->badge(Menu::query()->treatments()->count())
+                ->badge(Menu::query()->withoutHiddenOtherMenu()->treatments()->count())
                 ->modifyQueryUsing(fn (Builder $query) => $query->treatments()),
             'events' => Tab::make('イベント')
-                ->badge(Menu::query()->events()->count())
+                ->badge(Menu::query()->withoutHiddenOtherMenu()->events()->count())
                 ->modifyQueryUsing(fn (Builder $query) => $query->events()),
         ];
     }
