@@ -422,15 +422,9 @@ class ManageReservationCalendar extends Page
                 ? $this->resolveDirectReservationOtherMenu()
                 : Menu::query()->find($this->directReservationMenuId);
 
-            if (! $user || (! $menu || ! $menu->is_active)) {
+            if (! $user || (! $isOtherMode && (! $menu || ! $menu->is_active))) {
                 throw ValidationException::withMessages([
                     'menu_id' => '利用者またはメニューの指定が不正です。',
-                ]);
-            }
-
-            if ($isOtherMode && $menu->is_event) {
-                throw ValidationException::withMessages([
-                    'menu_id' => 'その他メニューは通常メニューとして設定してください。',
                 ]);
             }
 
@@ -446,7 +440,7 @@ class ManageReservationCalendar extends Page
                 ]);
             }
 
-            if ($menu->is_event) {
+            if ($menu?->is_event) {
                 return $this->createDirectEventReservation($user, $menu, $startAt, $endAt);
             }
 
@@ -1115,7 +1109,7 @@ class ManageReservationCalendar extends Page
         return '¥'.number_format($price);
     }
 
-    protected function createDirectTreatmentReservation(User $user, Menu $menu, Carbon $startAt, Carbon $endAt, bool $useSelectedRange = false): bool
+    protected function createDirectTreatmentReservation(User $user, ?Menu $menu, Carbon $startAt, Carbon $endAt, bool $useSelectedRange = false): bool
     {
         $businessSetting = BusinessHour::getSettingForDate($startAt->copy()->startOfDay());
 
@@ -1197,10 +1191,9 @@ class ManageReservationCalendar extends Page
             }
         }
 
-        $totalPrice = max(0, (int) $menu->price + (int) $selectedOptions->sum('price'));
         $totalDurationForPersistence = max(0, $startAt->diffInMinutes($resolvedEndAt));
 
-        DB::transaction(function () use ($user, $menu, $startAt, $resolvedEndAt, $selectedOptionIds, $useSelectedRange, $totalPrice, $totalDurationForPersistence): void {
+        DB::transaction(function () use ($user, $menu, $startAt, $resolvedEndAt, $selectedOptionIds, $selectedOptions, $useSelectedRange, $totalDurationForPersistence): void {
             Reservation::query()
                 ->whereDate('date', $startAt->toDateString())
                 ->where('status', 'confirmed')
@@ -1208,11 +1201,19 @@ class ManageReservationCalendar extends Page
                 ->get();
 
             if ($useSelectedRange) {
-                if ($this->hasReservationTimeConflict($startAt, $resolvedEndAt, 0)) {
+                $availabilityService = new AvailabilityService;
+                if ($availabilityService->hasConflict($startAt, $resolvedEndAt, $availabilityService->getReservedRanges($startAt))) {
                     throw ValidationException::withMessages([
                         'start_time' => 'この時間帯は既に予約されています。',
                     ]);
                 }
+                $menu ??= $this->resolveDirectReservationOtherMenu() ?? Menu::create([
+                    'name' => 'その他',
+                    'price' => 0,
+                    'duration' => 0,
+                    'is_event' => false,
+                    'is_active' => false,
+                ]);
             } else {
                 $availabilityService = new AvailabilityService;
                 $availableTimes = $availabilityService->getAvailableTimes($menu, $selectedOptionIds->all(), $startAt->toDateString());
@@ -1231,7 +1232,7 @@ class ManageReservationCalendar extends Page
                 'start_time' => $startAt->format('H:i'),
                 'end_time' => $resolvedEndAt->format('H:i'),
                 'status' => 'confirmed',
-                'total_price' => $totalPrice,
+                'total_price' => max(0, (int) $menu->price + (int) $selectedOptions->sum('price')),
                 'total_duration' => $totalDurationForPersistence,
             ]);
 
@@ -1415,8 +1416,9 @@ class ManageReservationCalendar extends Page
     protected function resolveDirectReservationOtherMenu(): ?Menu
     {
         return Menu::query()
-            ->where('is_active', true)
             ->where('name', 'その他')
+            ->where('is_event', false)
+            ->orderByDesc('is_active')
             ->first();
     }
 
